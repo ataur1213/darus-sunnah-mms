@@ -1,0 +1,105 @@
+@import "tailwindcss";
+
+:root {
+  --background: #f7f8f6;
+  --foreground: #16211d;
+  --card: #ffffff;
+  --border: #e2e7e1;
+  --primary: #0f6e52;
+  --primary-hover: #0b5640;
+  --accent: #b7791f;
+  --muted: #55665f;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --font-sans: var(--font-noto-bengali), var(--font-jakarta), system-ui, -apple-system, sans-serif;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-noto-bengali), var(--font-jakarta), system-ui, -apple-system, sans-serif;
+  text-rendering: optimizeLegibility;
+}
+
+/* Custom subtle scrollbars for desktop tables and sidebar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #cbd5ce;
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #9fb0a5;
+}
+
+/* Scrolling notice ticker */
+@keyframes notice-ticker-scroll {
+  0% {
+    transform: translateX(0);
+  }
+  100% {
+    transform: translateX(-50%);
+  }
+}
+
+.notice-ticker-track {
+  animation: notice-ticker-scroll linear infinite;
+  will-change: transform;
+}
+
+.notice-ticker-paused,
+.notice-ticker-viewport:hover .notice-ticker-track {
+  animation-play-state: paused;
+}
+
+/* Accessibility: honor reduced-motion by stopping the marquee and allowing manual scroll */
+@media (prefers-reduced-motion: reduce) {
+  .notice-ticker-track {
+    animation: none !important;
+  }
+  .notice-ticker-viewport {
+    overflow-x: auto !important;
+  }
+}
+
+@media print {
+  body {
+    background: #ffffff !important;
+  }
+  .no-print {
+    display: none !important;
+  }
+}
+
+@media print {
+  .receipt-print-area {
+    position: static !important;
+    width: 100% !important;
+    max-width: none !important;
+    margin: 0 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+  }
+  body:has(.receipt-print-area) * {
+    visibility: hidden !important;
+  }
+  body:has(.receipt-print-area) .receipt-print-area,
+  body:has(.receipt-print-area) .receipt-print-area * {
+    visibility: visible !important;
+  }
+}
