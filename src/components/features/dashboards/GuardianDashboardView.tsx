@@ -53,10 +53,10 @@ export function GuardianDashboardView() {
   const [commentDrafts, setCommentDrafts] = useState<Record<string, string>>({});
   const [commentSavedId, setCommentSavedId] = useState<string | null>(null);
 
-  const currentGuardian = guardians.find((g) => g.id === previewGuardianId) ?? guardians[0];
-  const linkedChildren = students.filter((s) =>
+  const currentGuardian = guardians.find((g) => g.id === previewGuardianId) ?? guardians[0] ?? null;
+  const linkedChildren = currentGuardian ? students.filter((s) =>
     currentGuardian.linkedStudentIds.includes(s.id)
-  );
+  ) : [];
 
   const [selectedChildId, setSelectedChildId] = useState<string>(
     linkedChildren[0]?.id ?? ''
@@ -102,6 +102,21 @@ export function GuardianDashboardView() {
     : [];
   const childFeeRecords = finance.feeRecords.filter((record) => linkedChildren.some((child) => child.id === record.studentId));
   const childFeeDue = childFeeRecords.reduce((sum, record) => sum + Math.max(record.totalPoisha - getRecordPaidPoisha(record.id, finance.feePayments), 0), 0);
+
+  if (previewRole !== 'guardian') {
+    return (
+      <div role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-950">
+        {language === 'bn' ? 'এই ড্যাশবোর্ডটি শুধু অনুমোদিত অভিভাবক account-এর জন্য। অভিভাবক account দিয়ে লগইন করুন।' : 'This dashboard is for an approved guardian account. Sign in with a guardian account to continue.'}
+      </div>
+    );
+  }
+  if (!currentGuardian) {
+    return (
+      <div role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-950">
+        {language === 'bn' ? 'আপনার account-এর সঙ্গে অভিভাবক profile যুক্ত নেই। Admin-কে account অনুমোদন করে profile যুক্ত করতে বলুন।' : 'No guardian profile is linked to this account. Ask the Admin to approve and link your profile.'}
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">

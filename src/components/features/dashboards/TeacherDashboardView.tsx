@@ -37,31 +37,31 @@ export function TeacherDashboardView() {
     addDailyReport,
   } = useApp();
 
-  const currentTeacher = teachers.find((t) => t.id === previewTeacherId) ?? teachers[0];
+  const currentTeacher = teachers.find((t) => t.id === previewTeacherId) ?? teachers[0] ?? null;
 
-  const assignedBranches = branches.filter((b) =>
+  const assignedBranches = currentTeacher ? branches.filter((b) =>
     currentTeacher.assignedBranchIds.includes(b.id)
-  );
-  const assignedClasses = classes.filter((c) =>
+  ) : [];
+  const assignedClasses = currentTeacher ? classes.filter((c) =>
     currentTeacher.assignedClassIds.includes(c.id)
-  );
+  ) : [];
   const assignedStudents = students.filter(
-    (s) => s.status === 'active' && currentTeacher.assignedClassIds.includes(s.classId)
+    (s) => s.status === 'active' && currentTeacher?.assignedClassIds.includes(s.classId)
   );
   const assignedAttendance = studentAttendance.filter(
     (a) =>
-      a.date === TODAY_ISO && currentTeacher.assignedClassIds.includes(a.classId)
+      a.date === TODAY_ISO && currentTeacher?.assignedClassIds.includes(a.classId)
   );
   const presentToday = assignedAttendance.filter(
     (a) => a.status === 'present' || a.status === 'late'
   ).length;
 
-  const teacherReports = dailyReports.filter((r) => r.teacherId === currentTeacher.id);
-  const teacherNotices = getVisibleNotices(notices, {
+  const teacherReports = currentTeacher ? dailyReports.filter((r) => r.teacherId === currentTeacher.id) : [];
+  const teacherNotices = currentTeacher ? getVisibleNotices(notices, {
     role: previewRole,
     teacher: currentTeacher,
     linkedStudents: [],
-  });
+  }) : [];
 
   // Quick Daily Report form state
   const [selectedClassId, setSelectedClassId] = useState<string>(
@@ -78,7 +78,7 @@ export function TeacherDashboardView() {
 
   const handleQuickReport = (e: FormEvent) => {
     e.preventDefault();
-    if (!effectiveClassId || !subjectBn.trim() || !lessonBn.trim()) return;
+    if (!currentTeacher || !effectiveClassId || !subjectBn.trim() || !lessonBn.trim()) return;
     const cls = classes.find((c) => c.id === effectiveClassId);
     if (!cls) return;
     addDailyReport({
@@ -100,6 +100,21 @@ export function TeacherDashboardView() {
     setReportSavedMsg(true);
     setTimeout(() => setReportSavedMsg(false), 3500);
   };
+
+  if (previewRole !== 'teacher') {
+    return (
+      <div role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-950">
+        {language === 'bn' ? 'এই ড্যাশবোর্ডটি শুধু অনুমোদিত শিক্ষক account-এর জন্য। শিক্ষক account দিয়ে লগইন করুন।' : 'This dashboard is for an approved teacher account. Sign in with a teacher account to continue.'}
+      </div>
+    );
+  }
+  if (!currentTeacher) {
+    return (
+      <div role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-950">
+        {language === 'bn' ? 'আপনার account-এর সঙ্গে শিক্ষক profile যুক্ত নেই। Admin-কে account অনুমোদন করে profile যুক্ত করতে বলুন।' : 'No teacher profile is linked to this account. Ask the Admin to approve and link your profile.'}
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">
