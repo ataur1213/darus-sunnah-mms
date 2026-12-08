@@ -321,6 +321,8 @@ export interface GuardianRegistrationRequest {
   fullName: string;
   mobileNumber: string;
   username: string;
+  appRole?: 'guardian' | 'teacher';
+  teacherId?: string;
   requestedAt: string;
   status: GuardianApprovalStatus;
   reviewedAt?: string;

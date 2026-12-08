@@ -47,12 +47,12 @@ export default function GuardiansPage() {
   const [selectedStudentId, setSelectedStudentId] = useState(students[0]?.id ?? '');
 
   const pendingRequests = useMemo(
-    () => guardianRequests.filter((r) => r.status === 'pending_approval'),
+    () => guardianRequests.filter((r) => r.appRole !== 'teacher' && r.status === 'pending_approval'),
     [guardianRequests]
   );
 
   const reviewedRequests = useMemo(
-    () => guardianRequests.filter((r) => r.status !== 'pending_approval'),
+    () => guardianRequests.filter((r) => r.appRole !== 'teacher' && r.status !== 'pending_approval'),
     [guardianRequests]
   );
 

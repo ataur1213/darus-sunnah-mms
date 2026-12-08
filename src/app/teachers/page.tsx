@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
-import { ExternalLink, Eye, Mail, Phone, Search } from 'lucide-react';
+import { CheckCircle2, Clock, ExternalLink, Eye, Mail, Phone, Search, XCircle } from 'lucide-react';
 import { useApp } from '@/context/AppContext';
 import { formatDateLocalized, pickText, UI_LABELS } from '@/lib/i18n';
 import { PageHeader } from '@/components/ui/PageHeader';
@@ -11,7 +11,11 @@ import { ModalDrawer } from '@/components/ui/ModalDrawer';
 import type { Teacher } from '@/types/domain';
 
 export default function TeachersPage() {
-  const { language, teachers, branches, classes } = useApp();
+  const { language, previewRole, teachers, branches, classes, guardianRequests, approveTeacherRequest, rejectGuardianRequest } = useApp();
+  const pendingTeacherRequests = useMemo(
+    () => guardianRequests.filter((request) => request.appRole === 'teacher' && request.status === 'pending_approval'),
+    [guardianRequests]
+  );
   const [search, setSearch] = useState('');
   const [branchFilter, setBranchFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState<'all' | Teacher['employmentStatus']>('all');
@@ -65,6 +69,32 @@ export default function TeachersPage() {
             : 'Faculty roster, assigned branches & classes, and teacher profile details'
         }
       />
+
+      {previewRole === 'super_admin' && pendingTeacherRequests.length > 0 ? (
+        <section className="rounded-xl border border-amber-200 bg-white p-4">
+          <div className="flex items-center gap-2 border-b border-[#EEF2EE] pb-3">
+            <Clock className="h-5 w-5 text-amber-600" />
+            <div>
+              <h2 className="font-bold text-[#16211D]">{language === 'bn' ? 'অপেক্ষমাণ শিক্ষক account আবেদন' : 'Pending teacher account requests'}</h2>
+              <p className="text-xs text-[#55665F]">{language === 'bn' ? 'পরিচয় যাচাই করে অনুমোদন করুন। অনুমোদনের পর শিক্ষক প্রোফাইলে শ্রেণি ও শাখা বরাদ্দ করুন।' : 'Verify the person before approval, then assign classes and branches in the teacher profile.'}</p>
+            </div>
+          </div>
+          <div className="mt-3 grid gap-3 md:grid-cols-2">
+            {pendingTeacherRequests.map((request) => (
+              <div key={request.id} className="flex items-center justify-between gap-3 rounded-lg border border-[#E2E7E1] bg-[#FAFBF9] p-3">
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-semibold">{request.fullName} (@{request.username})</p>
+                  <p className="text-xs text-[#55665F]">{request.mobileNumber}</p>
+                </div>
+                <div className="flex shrink-0 gap-2">
+                  <button type="button" onClick={() => rejectGuardianRequest(request.id)} className="rounded-lg border border-rose-200 bg-white p-2 text-rose-700" aria-label={language === 'bn' ? 'বাতিল করুন' : 'Reject'}><XCircle className="h-4 w-4" /></button>
+                  <button type="button" onClick={() => approveTeacherRequest(request.id)} className="inline-flex items-center gap-1 rounded-lg bg-[#0F6E52] px-3 py-2 text-xs font-semibold text-white"><CheckCircle2 className="h-4 w-4" />{language === 'bn' ? 'যাচাই ও অনুমোদন' : 'Verify & approve'}</button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      ) : null}
 
       <div className="grid grid-cols-1 gap-3 rounded-xl border border-[#E2E7E1] bg-white p-4 sm:grid-cols-3">
         <div className="relative">

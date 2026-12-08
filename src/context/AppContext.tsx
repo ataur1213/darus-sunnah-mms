@@ -249,6 +249,7 @@ interface AppContextValue {
   }) => void;
   submitGuardianRegistration: (input: NewGuardianSignupInput) => GuardianRegistrationRequest;
   approveGuardianRequest: (requestId: string) => void;
+  approveTeacherRequest: (requestId: string) => void;
   rejectGuardianRequest: (requestId: string) => void;
   linkStudentToGuardian: (guardianId: string, studentId: string) => void;
   updateSettings: (next: Partial<InstitutionSettings>) => void;
@@ -1547,7 +1548,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const approveGuardianRequest = useCallback(
     (requestId: string) => {
       const target = guardianRequests.find((r) => r.id === requestId);
-      if (!target || target.status !== 'pending_approval') return;
+      if (!target || target.status !== 'pending_approval' || target.appRole === 'teacher') return;
 
       const newGuardianId = `grd-${Date.now()}`;
       const newGuardian: Guardian = {
@@ -1581,6 +1582,41 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           en: `Approved guardian "${target.fullName}" (child linking deferred to Admin)`,
         },
         'guardian'
+      );
+    },
+    [guardianRequests, pushActivity]
+  );
+
+  const approveTeacherRequest = useCallback(
+    (requestId: string) => {
+      const target = guardianRequests.find((request) => request.id === requestId);
+      if (!target || target.status !== 'pending_approval' || target.appRole !== 'teacher') return;
+      const id = target.authUserId ?? target.id;
+      const initials = Array.from(target.fullName.trim()).slice(0, 2).join('') || 'শি';
+      const teacher: Teacher = {
+        id,
+        employeeCode: `EMP-${id.slice(0, 6).toUpperCase()}`,
+        name: { bn: target.fullName, en: target.fullName },
+        designation: { bn: 'শিক্ষক', en: 'Teacher' },
+        avatarInitials: initials,
+        avatarColor: '#0F6E52',
+        phone: target.mobileNumber,
+        email: '',
+        qualification: { bn: 'তথ্য যোগ করতে হবে', en: 'To be updated' },
+        assignedBranchIds: [],
+        assignedClassIds: [],
+        joiningDate: TODAY_ISO,
+        employmentStatus: 'active',
+        canManageAttendance: false,
+      };
+      setTeachers((previous) => previous.some((item) => item.id === id) ? previous : [teacher, ...previous]);
+      setGuardianRequests((previous) => previous.map((request) => request.id === requestId
+        ? { ...request, status: 'approved', reviewedAt: TODAY_ISO, teacherId: id }
+        : request));
+      pushActivity(
+        { bn: `শিক্ষক আবেদন "${target.fullName}" অনুমোদিত হয়েছে; শ্রেণি বরাদ্দ বাকি`, en: `Approved teacher request "${target.fullName}"; class assignment is still required` },
+        'guardian',
+        'teacher'
       );
     },
     [guardianRequests, pushActivity]
@@ -1700,6 +1736,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       upsertStudentExamMarks,
       submitGuardianRegistration,
       approveGuardianRequest,
+      approveTeacherRequest,
       rejectGuardianRequest,
       linkStudentToGuardian,
       updateSettings,
@@ -1718,6 +1755,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       adminManualTeacherAttendance,
       admitStudent,
       approveGuardianRequest,
+      approveTeacherRequest,
       branches,
       classes,
       dailyReports,

@@ -1,4 +1,4 @@
-import { eq, sql } from 'drizzle-orm';
+import { eq, inArray, sql } from 'drizzle-orm';
 import { NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
 import { db } from '@/lib/db';
@@ -138,19 +138,22 @@ async function loadAllCollections() {
 async function guardianRequests() {
   const people = await db.select({
     id: userTable.id, name: userTable.name, phoneNumber: userTable.phoneNumber, username: userTable.username,
+    appRole: userTable.appRole,
     accountStatus: userTable.accountStatus, linkedRecordId: userTable.linkedRecordId,
     createdAt: userTable.createdAt, updatedAt: userTable.updatedAt,
-  }).from(userTable).where(eq(userTable.appRole, 'guardian'));
+  }).from(userTable).where(inArray(userTable.appRole, ['guardian', 'teacher']));
   return people.filter((person) => person.username && person.phoneNumber).map((person) => ({
     id: person.id,
     authUserId: person.id,
     fullName: person.name,
     mobileNumber: person.phoneNumber ?? '',
     username: person.username ?? '',
+    appRole: person.appRole as 'guardian' | 'teacher',
     requestedAt: person.createdAt.toISOString().slice(0, 10),
     status: person.accountStatus === 'active' ? 'approved' : person.accountStatus === 'rejected' ? 'rejected' : 'pending_approval',
     reviewedAt: person.accountStatus === 'active' || person.accountStatus === 'rejected' ? person.updatedAt.toISOString().slice(0, 10) : undefined,
-    guardianId: person.linkedRecordId ?? undefined,
+    guardianId: person.appRole === 'guardian' ? person.linkedRecordId ?? undefined : undefined,
+    teacherId: person.appRole === 'teacher' ? person.linkedRecordId ?? undefined : undefined,
   }));
 }
 
@@ -277,13 +280,25 @@ export async function PUT(request: Request) {
   const expectedRevision = input.revision as number;
   if (sessionUser.appRole === 'super_admin' && input.collection === 'guardianRequests') {
     if (!Array.isArray(input.data)) return NextResponse.json({ error: 'Invalid guardian requests' }, { status: 400 });
+    const { collections } = await loadAllCollections();
     for (const requestItem of input.data) {
       if (!requestItem || typeof requestItem !== 'object') continue;
       const item = requestItem as Row;
       if (typeof item.authUserId !== 'string' || !['approved', 'rejected', 'pending_approval'].includes(String(item.status))) continue;
+      const [target] = await db.select({ appRole: userTable.appRole }).from(userTable).where(eq(userTable.id, item.authUserId)).limit(1);
+      if (!target || !['guardian', 'teacher'].includes(target.appRole)) continue;
       const accountStatus = item.status === 'approved' ? 'active' : item.status === 'rejected' ? 'rejected' : 'pending_approval';
-      await db.update(userTable).set({ accountStatus, linkedRecordId: typeof item.guardianId === 'string' ? item.guardianId : null, updatedAt: new Date() })
-        .where(eq(userTable.id, item.authUserId));
+      let linkedRecordId: string | null = null;
+      if (accountStatus === 'active' && target.appRole === 'guardian') {
+        const guardianId = typeof item.guardianId === 'string' ? item.guardianId : '';
+        if (!list(collections, 'guardians').some((guardian) => guardian.id === guardianId)) continue;
+        linkedRecordId = guardianId;
+      } else if (accountStatus === 'active' && target.appRole === 'teacher') {
+        const teacherId = typeof item.teacherId === 'string' ? item.teacherId : '';
+        if (!list(collections, 'teachers').some((teacher) => teacher.id === teacherId)) continue;
+        linkedRecordId = teacherId;
+      }
+      await db.update(userTable).set({ accountStatus, linkedRecordId, updatedAt: new Date() }).where(eq(userTable.id, item.authUserId));
     }
     return NextResponse.json({ revision: expectedRevision + 1 }, { headers: { 'Cache-Control': 'private, no-store' } });
   }

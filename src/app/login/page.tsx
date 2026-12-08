@@ -5,7 +5,6 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
   ArrowRight,
-  AtSign,
   BookOpen,
   CheckCircle2,
   Clock,
@@ -16,7 +15,6 @@ import {
   Mail,
   Phone,
   ShieldAlert,
-  User,
   UserPlus,
 } from 'lucide-react';
 import { useApp } from '@/context/AppContext';
@@ -48,17 +46,14 @@ export default function LoginPage() {
   const [resetNewPassword, setResetNewPassword] = useState('');
 
   // Guardian Registration (5 fields only) state
-  const [fullName, setFullName] = useState('');
   const [mobileNumber, setMobileNumber] = useState('');
-  const [username, setUsername] = useState('');
+  const [signupRole, setSignupRole] = useState<'guardian' | 'teacher'>('guardian');
   const [signupPassword, setSignupPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showSignupPassword, setShowSignupPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [signupError, setSignupError] = useState<string | null>(null);
   const [submittedRequest, setSubmittedRequest] = useState<GuardianRegistrationRequest | null>(null);
-  const [signupOtpSent, setSignupOtpSent] = useState(false);
-  const [signupOtp, setSignupOtp] = useState('');
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -119,66 +114,42 @@ export default function LoginPage() {
     e.preventDefault();
     setSignupError(null);
     setSubmittedRequest(null);
-    const trimmedName = fullName.trim();
     const trimmedMobile = mobileNumber.trim();
-    const normalizedUsername = username.trim().toLowerCase();
     const phoneNumber = normalizeBangladeshPhone(trimmedMobile);
-    if (!trimmedName || !phoneNumber || !normalizedUsername || !signupPassword || !confirmPassword) {
-      setSignupError(language === 'bn' ? 'সব ঘর পূরণ করুন এবং সঠিক মোবাইল নম্বর দিন।' : 'Complete all fields and enter a valid mobile number.');
-      return;
-    }
-    if (!/^[a-zA-Z0-9_.-]{3,24}$/.test(normalizedUsername)) {
-      setSignupError(language === 'bn' ? 'ইউজারনেম ৩–২৪ অক্ষরের হতে হবে।' : 'Username must be 3–24 characters.');
+    if (!phoneNumber || !signupPassword || !confirmPassword) {
+      setSignupError(language === 'bn' ? 'সঠিক মোবাইল নম্বর ও পাসওয়ার্ড দিন।' : 'Enter a valid mobile number and password.');
       return;
     }
     if (signupPassword.length < 8 || signupPassword !== confirmPassword) {
       setSignupError(language === 'bn' ? 'পাসওয়ার্ড কমপক্ষে ৮ অক্ষরের হতে হবে এবং দুটি পাসওয়ার্ড মিলতে হবে।' : 'Use at least 8 characters and make sure both passwords match.');
       return;
     }
-    if (!signupOtpSent) {
-      const result = await fetch('/api/guardian-registration', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ step: 'send_otp', phoneNumber }),
-      });
-      if (!result.ok) {
-        setSignupError(language === 'bn' ? 'SMS পাঠানো যায়নি। নম্বর ও SMS সেটআপ যাচাই করুন।' : 'Could not send the SMS. Check the number and SMS setup.');
-        return;
-      }
-      setSignupOtpSent(true);
-      setSignupError(language === 'bn' ? 'নম্বরটি নিবন্ধনের উপযোগী হলে SMS-এ OTP পাঠানো হয়েছে।' : 'If the number is eligible, an OTP has been sent by SMS.');
-      return;
-    }
-    if (!signupOtp.trim()) {
-      setSignupError(language === 'bn' ? 'SMS-এ পাওয়া OTP লিখুন।' : 'Enter the OTP from the SMS.');
-      return;
-    }
+    const digits = phoneNumber.replace(/\D/g, '');
+    const normalizedUsername = `m${digits}`;
+    const displayName = `${signupRole === 'teacher' ? 'Teacher' : 'Guardian'} ${trimmedMobile}`;
     const response = await fetch('/api/guardian-registration', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ step: 'complete', phoneNumber, code: signupOtp.trim(), fullName: trimmedName, username: normalizedUsername, password: signupPassword }),
+      body: JSON.stringify({ phoneNumber, fullName: displayName, username: normalizedUsername, password: signupPassword, appRole: signupRole }),
     });
-    const result = await response.json().catch(() => ({})) as { status?: string; error?: string };
+    const result = await response.json().catch(() => ({})) as { status?: string; requestId?: string; error?: string };
     if (!response.ok) {
       setSignupError(result.error ?? (language === 'bn' ? 'নিবন্ধন সম্পন্ন হয়নি।' : 'Registration could not be completed.'));
       return;
     }
     setSubmittedRequest({
-      id: phoneNumber,
-      authUserId: phoneNumber,
-      fullName: trimmedName,
+      id: result.requestId ?? phoneNumber,
+      authUserId: result.requestId ?? phoneNumber,
+      fullName: displayName,
       mobileNumber: trimmedMobile,
       username: normalizedUsername,
+      appRole: signupRole,
       requestedAt: new Date().toISOString().slice(0, 10),
       status: 'pending_approval',
     });
-    setFullName('');
     setMobileNumber('');
-    setUsername('');
     setSignupPassword('');
     setConfirmPassword('');
-    setSignupOtp('');
-    setSignupOtpSent(false);
   };
   return (
     <div className="mx-auto flex min-h-[calc(100vh-65px)] max-w-5xl items-center justify-center px-4 py-8 sm:px-6">
@@ -239,6 +210,9 @@ export default function LoginPage() {
               </p>
             </div>
           </div>
+          <Link href="/setup-admin" className="mt-2 inline-block text-xs font-semibold text-[#0F6E52] hover:underline">
+            {language === 'bn' ? 'প্রথম Admin account তৈরি করুন' : 'Set up the first Admin account'}
+          </Link>
 
           {/* Auth Mode Tabs */}
           <div
@@ -388,8 +362,8 @@ export default function LoginPage() {
                 <Clock className="mt-0.5 h-4 w-4 shrink-0 text-[#0F6E52]" />
                 <p>
                   {language === 'bn'
-                    ? 'নিবন্ধনের সময় সন্তানের কোনো আইডি বা তথ্য দেওয়ার প্রয়োজন নেই। আবেদন জমা হলে তা এডমিনের অনুমোদনের জন্য অপেক্ষমাণ (Pending Approval) থাকবে; এডমিন অনুমোদন করলে অ্যাকাউন্ট সক্রিয় হবে এবং পরবর্তীতে এডমিন সন্তান সংযুক্ত করবেন।'
-                    : 'No child linking is required during registration. Submitting creates a Pending Approval request for Admin; once approved by Admin, your guardian account becomes active and Admin can link children later.'}
+                    ? 'মোবাইল নম্বর ও পাসওয়ার্ড দিয়ে আবেদন করুন; SMS OTP লাগবে না। এডমিন পরিচয় যাচাই করে অনুমোদন ও প্রতিষ্ঠানিক প্রোফাইল যুক্ত করলে লগইন চালু হবে।'
+                    : 'Register with a mobile number and password; no SMS OTP is required. Admin must verify you, approve the request, and link an institutional profile before access starts.'}
                 </p>
               </div>
 
@@ -417,8 +391,8 @@ export default function LoginPage() {
                   </div>
                   <p className="leading-relaxed">
                     {language === 'bn'
-                      ? `${submittedRequest.fullName} (@${submittedRequest.username}) এর অভিভাবক নিবন্ধন আবেদন সার্ভারে সংরক্ষিত হয়েছে। এডমিন অনুমোদন করলে অ্যাকাউন্টটি সক্রিয় হবে।`
-                      : `Guardian registration request for ${submittedRequest.fullName} (@${submittedRequest.username}) has been saved on the server and is Pending Approval.`}
+                      ? `${submittedRequest.fullName} (@${submittedRequest.username}) এর ${submittedRequest.appRole === 'teacher' ? 'শিক্ষক' : 'অভিভাবক'} আবেদন সংরক্ষিত হয়েছে। এডমিন অনুমোদনের পর একই নম্বর ও পাসওয়ার্ডে লগইন করা যাবে।`
+                      : `${submittedRequest.appRole === 'teacher' ? 'Teacher' : 'Guardian'} request for ${submittedRequest.fullName} (@${submittedRequest.username}) is pending Admin approval. After approval, sign in with the same number and password.`}
                   </p>
                   <Link
                     href="/guardians"
@@ -426,8 +400,8 @@ export default function LoginPage() {
                   >
                     <span>
                       {language === 'bn'
-                        ? 'এডমিন অভিভাবক অনুমোদন তালিকা দেখুন'
-                        : 'Open Admin Guardian Approvals'}
+                        ? (submittedRequest.appRole === 'teacher' ? 'শিক্ষক আবেদন দেখুন' : 'অভিভাবক আবেদন দেখুন')
+                        : (submittedRequest.appRole === 'teacher' ? 'Open Teacher Requests' : 'Open Guardian Approvals')}
                     </span>
                     <ArrowRight className="h-3.5 w-3.5" />
                   </Link>
@@ -435,31 +409,14 @@ export default function LoginPage() {
               ) : null}
 
               <form onSubmit={handleGuardianSignup} className="space-y-3.5">
+                <label className="block text-xs font-semibold text-[#16211D]">
+                  {language === 'bn' ? 'অ্যাকাউন্টের ধরন' : 'Account type'}
+                  <select value={signupRole} onChange={(event) => setSignupRole(event.target.value as 'guardian' | 'teacher')} className="mt-1 w-full rounded-xl border border-[#D4DDD5] bg-white px-3 py-2.5 text-sm">
+                    <option value="guardian">{language === 'bn' ? 'অভিভাবক' : 'Guardian'}</option>
+                    <option value="teacher">{language === 'bn' ? 'শিক্ষক' : 'Teacher'}</option>
+                  </select>
+                </label>
                 <div>
-                  <label
-                    htmlFor="guardian-full-name"
-                    className="mb-1 block text-xs font-semibold text-[#16211D]"
-                  >
-                    {language === 'bn' ? 'পূর্ণ নাম' : 'Full Name'} *
-                  </label>
-                  <div className="relative">
-                    <User className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[#64756E]" />
-                    <input
-                      id="guardian-full-name"
-                      type="text"
-                      required
-                      value={fullName}
-                      onChange={(e) => setFullName(e.target.value)}
-                      placeholder={
-                        language === 'bn' ? 'যেমন: মোঃ আব্দুর রহমান' : 'e.g., Md. Abdur Rahman'
-                      }
-                      className="w-full rounded-xl border border-[#D4DDD5] bg-white py-2.5 pr-3 pl-10 text-sm focus:border-[#0F6E52] focus:outline-none"
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <div>
                     <label
                       htmlFor="guardian-mobile"
                       className="mb-1 block text-xs font-semibold text-[#16211D]"
@@ -478,29 +435,6 @@ export default function LoginPage() {
                         className="w-full rounded-xl border border-[#D4DDD5] bg-white py-2.5 pr-3 pl-10 text-sm focus:border-[#0F6E52] focus:outline-none"
                       />
                     </div>
-                  </div>
-
-                  <div>
-                    <label
-                      htmlFor="guardian-username"
-                      className="mb-1 block text-xs font-semibold text-[#16211D]"
-                    >
-                      {language === 'bn' ? 'ইউজারনেম' : 'Username'} *
-                    </label>
-                    <div className="relative">
-                      <AtSign className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[#64756E]" />
-                      <input
-                        id="guardian-username"
-                        type="text"
-                        required
-                        autoComplete="username"
-                        value={username}
-                        onChange={(e) => setUsername(e.target.value)}
-                        placeholder="rahman_guardian"
-                        className="w-full rounded-xl border border-[#D4DDD5] bg-white py-2.5 pr-3 pl-10 text-sm focus:border-[#0F6E52] focus:outline-none"
-                      />
-                    </div>
-                  </div>
                 </div>
 
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -589,25 +523,11 @@ export default function LoginPage() {
                   </div>
                 </div>
 
-                {signupOtpSent ? (
-                  <label className="block text-xs font-semibold text-[#16211D]">
-                    {language === 'bn' ? 'SMS-এ পাওয়া OTP' : 'SMS verification code'}
-                    <input
-                      inputMode="numeric"
-                      autoComplete="one-time-code"
-                      value={signupOtp}
-                      onChange={(e) => setSignupOtp(e.target.value)}
-                      className="mt-1 w-full rounded-xl border border-[#D4DDD5] px-3 py-2.5 text-sm"
-                      required
-                    />
-                  </label>
-                ) : null}
-
                 <button
                   type="submit"
                   className="w-full rounded-xl bg-[#0F6E52] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#0B5640]"
                 >
-                  {signupOtpSent ? (language === 'bn' ? 'OTP যাচাই করে আবেদন জমা দিন' : 'Verify OTP and submit') : (language === 'bn' ? 'SMS OTP পাঠান' : 'Send SMS OTP')}
+                  {language === 'bn' ? 'অ্যাকাউন্টের আবেদন জমা দিন' : 'Submit account request'}
                 </button>
               </form>
             </div>

@@ -1,8 +1,8 @@
-import { and, eq } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
 import { db } from '@/lib/db';
-import { account, user } from '@/lib/db/schema';
+import { user } from '@/lib/db/schema';
 
 function normalizePhone(value: unknown): string | null {
   if (typeof value !== 'string') return null;
@@ -13,7 +13,12 @@ function normalizePhone(value: unknown): string | null {
 }
 
 export async function POST(request: Request) {
-  let body: { step?: unknown; phoneNumber?: unknown; code?: unknown; fullName?: unknown; username?: unknown; password?: unknown };
+  const origin = request.headers.get('origin');
+  if (origin && origin !== new URL(request.url).origin) {
+    return NextResponse.json({ error: 'Cross-origin registration is not allowed.' }, { status: 403 });
+  }
+
+  let body: { phoneNumber?: unknown; fullName?: unknown; username?: unknown; password?: unknown; appRole?: unknown };
   try {
     body = await request.json();
   } catch {
@@ -21,85 +26,51 @@ export async function POST(request: Request) {
   }
 
   const phoneNumber = normalizePhone(body.phoneNumber);
-  if (!phoneNumber || !['send_otp', 'complete'].includes(String(body.step))) {
-    return NextResponse.json({ error: 'Enter a valid Bangladesh mobile number.' }, { status: 400 });
-  }
-
-  if (body.step === 'send_otp') {
-    const [existing] = await db.select({ id: user.id }).from(user).where(eq(user.phoneNumber, phoneNumber)).limit(1);
-    if (!existing) {
-      try {
-        await auth.api.sendPhoneNumberOTP({ body: { phoneNumber }, headers: request.headers });
-      } catch {
-        return NextResponse.json({ error: 'Could not send the OTP. Try again later.' }, { status: 502 });
-      }
-    }
-    return NextResponse.json({ status: 'if_eligible_otp_sent' });
-  }
-
   const username = typeof body.username === 'string' ? body.username.trim().toLowerCase() : '';
   const fullName = typeof body.fullName === 'string' ? body.fullName.trim() : '';
-  if (!/^[a-zA-Z0-9_.-]{3,24}$/.test(username) || fullName.length < 2 || fullName.length > 100 ||
-      typeof body.password !== 'string' || body.password.length < 8 || typeof body.code !== 'string') {
-    return NextResponse.json({ error: 'Check the name, username, OTP and password.' }, { status: 400 });
+  const appRole = body.appRole === 'teacher' ? 'teacher' : body.appRole === 'guardian' ? 'guardian' : null;
+  if (!phoneNumber || !appRole || !/^[a-zA-Z0-9_.-]{3,24}$/.test(username) ||
+      fullName.length < 2 || fullName.length > 100 ||
+      typeof body.password !== 'string' || body.password.length < 8 || body.password.length > 128) {
+    return NextResponse.json({ error: 'Enter a valid Bangladesh mobile number, name, username, account type, and password (8–128 characters).' }, { status: 400 });
   }
 
-  try {
-    await auth.api.consumePhoneNumberOTP({ body: { phoneNumber, code: body.code }, headers: request.headers });
-  } catch {
-    return NextResponse.json({ error: 'The OTP is invalid or expired.' }, { status: 400 });
-  }
+  const [existingPhone] = await db.select({ id: user.id }).from(user).where(eq(user.phoneNumber, phoneNumber)).limit(1);
+  if (existingPhone) return NextResponse.json({ error: 'This mobile number is already registered.' }, { status: 409 });
+  const [existingUsername] = await db.select({ id: user.id }).from(user).where(eq(user.username, username)).limit(1);
+  if (existingUsername) return NextResponse.json({ error: 'That username is already in use.' }, { status: 409 });
 
   let createdUserId: string | undefined;
   try {
-    const [existing] = await db.select().from(user).where(eq(user.phoneNumber, phoneNumber)).limit(1);
-    if (existing && (existing.appRole !== 'guardian' || existing.accountStatus !== 'pending_approval')) {
-      return NextResponse.json({ error: 'This mobile number is already registered.' }, { status: 409 });
-    }
-
-    let guardianUser = existing;
     const context = await auth.$context;
-    if (!guardianUser) {
-      guardianUser = await context.internalAdapter.createUser({
-        name: fullName,
-        email: `${phoneNumber.replace(/\D/g, '')}@accounts.darus-sunnah.invalid`,
-        emailVerified: false,
-        phoneNumber,
-        phoneNumberVerified: true,
-        appRole: 'guardian',
-        accountStatus: 'pending_approval',
-        username,
-        role: 'user',
-      }, { method: 'admin' });
-      createdUserId = guardianUser.id;
-    } else {
-      const [existingUsername] = await db.select({ id: user.id }).from(user).where(and(eq(user.username, username), eq(user.phoneNumber, phoneNumber))).limit(1);
-      if (!existingUsername) {
-        const [usernameOwner] = await db.select({ id: user.id }).from(user).where(eq(user.username, username)).limit(1);
-        if (usernameOwner) return NextResponse.json({ error: 'That username is already in use.' }, { status: 409 });
-        guardianUser = (await db.update(user).set({ name: fullName, username, phoneNumberVerified: true, updatedAt: new Date() }).where(eq(user.id, existing.id)).returning())[0];
-      }
-    }
-
-    const [credential] = await db.select({ id: account.id }).from(account)
-      .where(and(eq(account.userId, guardianUser.id), eq(account.providerId, 'credential'))).limit(1);
-    if (credential) return NextResponse.json({ error: 'This account is already set up. Sign in or reset its password.' }, { status: 409 });
+    const createdUser = await context.internalAdapter.createUser({
+      name: fullName,
+      email: `${phoneNumber.replace(/\D/g, '')}@accounts.darus-sunnah.invalid`,
+      emailVerified: false,
+      phoneNumber,
+      phoneNumberVerified: false,
+      appRole,
+      accountStatus: 'pending_approval',
+      username,
+      role: 'user',
+    }, { method: 'admin' });
+    createdUserId = createdUser.id;
 
     const password = await context.password.hash(body.password);
     await context.internalAdapter.createAccount({
-      accountId: guardianUser.id,
+      accountId: createdUser.id,
       providerId: 'credential',
-      userId: guardianUser.id,
+      userId: createdUser.id,
       password,
     });
-    return NextResponse.json({ status: 'pending_approval' }, { status: 201 });
+    return NextResponse.json({ status: 'pending_approval', requestId: createdUser.id }, { status: 201 });
   } catch {
     if (createdUserId) {
       try {
         const context = await auth.$context;
         await context.internalAdapter.deleteUser(createdUserId);
       } catch {
-        // Keep the account pending if cleanup fails; no active access is granted.
+        // The pending account cannot access institutional data even if cleanup fails.
       }
     }
     return NextResponse.json({ error: 'Registration could not be completed. Try again.' }, { status: 500 });

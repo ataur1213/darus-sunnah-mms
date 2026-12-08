@@ -13,7 +13,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Not authorized' }, { status: 401 });
   }
 
-  let body: { phoneNumber?: unknown; code?: unknown; name?: unknown; password?: unknown };
+  let body: { phoneNumber?: unknown; name?: unknown; password?: unknown };
   try {
     body = await request.json();
   } catch {
@@ -32,24 +32,9 @@ export async function POST(request: Request) {
   const [claim] = await db.select({ id: initialAdminClaim.id }).from(initialAdminClaim).limit(1);
   if (existingAdmin || claim) return NextResponse.json({ error: 'Initial administrator setup has already been used.' }, { status: 409 });
 
-  if (typeof body.code !== 'string') {
-    try {
-      await auth.api.sendPhoneNumberOTP({ body: { phoneNumber }, headers: request.headers });
-      return NextResponse.json({ status: 'otp_sent' });
-    } catch {
-      return NextResponse.json({ error: 'Could not send the SMS OTP. Check SMSGAT configuration.' }, { status: 502 });
-    }
-  }
-
   if (typeof body.name !== 'string' || body.name.trim().length < 2 ||
-      typeof body.password !== 'string' || body.password.length < 8) {
+      body.name.trim().length > 100 || typeof body.password !== 'string' || body.password.length < 8 || body.password.length > 128) {
     return NextResponse.json({ error: 'Enter a name and a password of at least 8 characters.' }, { status: 400 });
-  }
-
-  try {
-    await auth.api.consumePhoneNumberOTP({ body: { phoneNumber, code: body.code }, headers: request.headers });
-  } catch {
-    return NextResponse.json({ error: 'The OTP is invalid or expired.' }, { status: 400 });
   }
 
   const [reserved] = await db.insert(initialAdminClaim)
@@ -58,6 +43,7 @@ export async function POST(request: Request) {
     .returning({ id: initialAdminClaim.id });
   if (!reserved) return NextResponse.json({ error: 'Initial administrator setup has already been used.' }, { status: 409 });
 
+  let createdUserId: string | undefined;
   try {
     const context = await auth.$context;
     const createdUser = await context.internalAdapter.createUser({
@@ -65,11 +51,12 @@ export async function POST(request: Request) {
       email: `${phoneNumber.replace(/\D/g, '')}@accounts.darus-sunnah.invalid`,
       emailVerified: false,
       phoneNumber,
-      phoneNumberVerified: true,
+      phoneNumberVerified: false,
       appRole: 'super_admin',
       accountStatus: 'active',
       role: 'user',
     }, { method: 'admin' });
+    createdUserId = createdUser.id;
     const password = await context.password.hash(body.password);
     await context.internalAdapter.createAccount({
       accountId: createdUser.id,
@@ -79,6 +66,16 @@ export async function POST(request: Request) {
     });
     return NextResponse.json({ status: 'created' }, { status: 201 });
   } catch {
-    return NextResponse.json({ error: 'The OTP was accepted, but account creation failed. Keep the setup key and contact support before retrying.' }, { status: 500 });
+    if (createdUserId) {
+      try {
+        const context = await auth.$context;
+        await context.internalAdapter.deleteUser(createdUserId);
+      } catch {
+        // Keep the single-use claim if cleanup cannot be confirmed.
+        return NextResponse.json({ error: 'Admin setup failed during cleanup. Keep the setup key and contact support.' }, { status: 500 });
+      }
+    }
+    await db.delete(initialAdminClaim).where(eq(initialAdminClaim.id, 'initial-admin'));
+    return NextResponse.json({ error: 'Admin account could not be created. Check the database and retry with the setup key.' }, { status: 500 });
   }
 }

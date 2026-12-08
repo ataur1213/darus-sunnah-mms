@@ -1,4 +1,5 @@
 import 'server-only';
+import { randomUUID } from 'node:crypto';
 import { betterAuth } from 'better-auth';
 import { drizzleAdapter } from '@better-auth/drizzle-adapter';
 import { phoneNumber } from 'better-auth/plugins';
@@ -23,7 +24,41 @@ function toGatewayNumber(value: string): string {
   throw new Error('A valid Bangladesh mobile number is required.');
 }
 
+function toNishchitNumber(value: string): string {
+  const digits = value.replace(/\D/g, '');
+  if (/^01[3-9]\d{8}$/.test(digits)) return `+88${digits}`;
+  if (/^8801[3-9]\d{8}$/.test(digits)) return `+${digits}`;
+  throw new Error('A valid Bangladesh mobile number is required.');
+}
+
 async function sendOtp(phone: string, code: string): Promise<void> {
+  const provider = process.env.SMS_PROVIDER ?? 'nishchit';
+  const message = `Darus Sunnah verification code: ${code}. Do not share this code.`;
+
+  if (provider === 'nishchit') {
+    const apiKey = requireEnv('NISHCHIT_API_KEY');
+    if (!apiKey.startsWith('nk_live_')) {
+      throw new Error('Nishchit test keys do not deliver SMS. Use a live key to receive OTPs.');
+    }
+
+    const response = await fetch('https://api.nishchit.tech/v1/messages', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        'Content-Type': 'application/json',
+        'Idempotency-Key': randomUUID(),
+      },
+      body: JSON.stringify({ to: toNishchitNumber(phone), body: message }),
+      cache: 'no-store',
+    });
+    const body = (await response.json().catch(() => null)) as { status?: string } | null;
+    if (!response.ok || body?.status !== 'accepted') {
+      throw new Error('Nishchit could not accept the OTP SMS. Check the live key, account balance, and verified recipient.');
+    }
+    return;
+  }
+
+  if (provider !== 'smsgat') throw new Error('SMS_PROVIDER must be nishchit or smsgat.');
   const response = await fetch('https://api.smsgat.com/v1/sms/send', {
     method: 'POST',
     headers: {
@@ -32,7 +67,7 @@ async function sendOtp(phone: string, code: string): Promise<void> {
     },
     body: JSON.stringify({
       to: toGatewayNumber(phone),
-      message: `Darus Sunnah verification code: ${code}. Do not share this code.`,
+      message,
       type: 'NON_MASKING',
     }),
     cache: 'no-store',
@@ -60,7 +95,8 @@ export const auth = betterAuth({
   },
   plugins: [
     phoneNumber({
-      requireVerification: true,
+      // Account activation is controlled by the administrator; SMS is not required for sign-in.
+      requireVerification: false,
       phoneNumberValidator: async (phone) => /^\+?8801[3-9]\d{8}$/.test(phone.replace(/\s/g, '')) || /^01[3-9]\d{8}$/.test(phone),
       sendOTP: ({ phoneNumber: phone, code }) => sendOtp(phone, code),
       sendPasswordResetOTP: ({ phoneNumber: phone, code }) => sendOtp(phone, code),
